@@ -1,6 +1,7 @@
 {
   "tracker": { "type": "github" },
   "ciChecks": ["test"],
+  "postMergeReview": true,
   "mergeDeploys": false,
   "protectedPaths": ["src/storage.ts"],
   "maxPrSize": { "files": 6, "lines": 250 },

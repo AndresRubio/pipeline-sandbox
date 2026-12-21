@@ -1,4 +1,4 @@
-# issue-pipeline: GitHub lane (spec §6.2). Installed by /issue-pipeline:setup; pinned to issue-pipeline--v0.3.8.
+# issue-pipeline: GitHub lane (spec §6.2). Installed by /issue-pipeline:setup; pinned to issue-pipeline--v0.3.13.
 name: pipeline-ship
 on:
   issues:
@@ -19,6 +19,11 @@ permissions:
   issues: write
   pull-requests: write
   id-token: write
+  # For fix mode's read of a pull request's checks, the one read the session's own token cannot make.
+  # gh asks for the workflow run behind each check too, which needs actions: read.
+  actions: read
+  checks: read
+  statuses: read
 
 jobs:
   # Routing is cheap and has no concurrency group, so no-op events never queue behind (or cancel) a real run.
@@ -33,7 +38,7 @@ jobs:
     steps:
       # Cloned outside the workspace: inside it, the repo's own test runner would collect the plugin's tests.
       - name: Fetch the pinned plugin
-        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.8 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
+        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.13 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -67,13 +72,24 @@ jobs:
       - run: git remote set-head origin --auto
       # Cloned outside the workspace: inside it, the repo's own test runner would collect the plugin's tests.
       - name: Fetch the pinned plugin
-        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.8 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
+        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.13 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
+      # The stages call skills from these two plugins. Commits, since a tag can be moved; a clone cannot
+      # ask for a commit, so each one is fetched by itself. The README says how to take a newer release.
+      - name: Fetch the plugins the stages use
+        run: |
+          fetch_plugin() {
+            git init --quiet "$RUNNER_TEMP/$1"
+            git -C "$RUNNER_TEMP/$1" fetch --quiet --depth 1 "$2" "$3"
+            git -C "$RUNNER_TEMP/$1" -c advice.detachedHead=false checkout --quiet "$3"
+          }
+          fetch_plugin superpowers https://github.com/obra/superpowers.git 522986dabe61efd8bee711a6ffe30df679cf6195 # v7.1.0
+          fetch_plugin mattpocock-skills https://github.com/mattpocock/skills.git d1478fcb140db0b93c0c8df17bcfd311844749d0 # v1.3.2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Run the pipeline
         # A commit, since the tag v1 moves with every release of the action. To take a newer
-        # release, change this line in the three pipeline workflows after a run on a sandbox.
+        # release, change this line in the four pipeline workflows after a run on a sandbox.
         uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8 # v1.0.275
         env:
           ISSUE_PIPELINE_LANE: github
@@ -82,6 +98,10 @@ jobs:
           ISSUE_PIPELINE_GUARD: '1'
           CI: 'true'
           ISSUE_PIPELINE_HOME: ${{ runner.temp }}/issue-pipeline
+          # The token claude-code-action gives the session cannot read a pull request's checks on a
+          # private repository. Fix mode reads them through the pipeline CLI with this one instead,
+          # which can do nothing the session's own token cannot.
+          ISSUE_PIPELINE_CHECKS_TOKEN: ${{ github.token }}
           # claude-code-action ends the run at the session's first result message, and a session that
           # leaves a subagent or a command in the background ends its turn to wait for it. With this
           # on, the Bash and subagent tools lose run_in_background. The tools that schedule or watch
@@ -99,16 +119,32 @@ jobs:
           # this repository. Do not route other pull requests to this job while this stays off.
           restrict_untrusted_prs: "false"
           prompt: ${{ needs.route.outputs.prompt }}
-          # The agent loads the pinned clone above, so its skills, stages and hooks match the CLI it calls.
+          # The agent loads the pinned clones above, so its skills, stages and hooks match the CLI it calls.
+          # Keep the = in --plugin-dir=<path>: the action keeps only the last of a flag repeated with a space.
           claude_args: |
-            --plugin-dir ${{ runner.temp }}/issue-pipeline-plugin/plugins/issue-pipeline/
+            --plugin-dir=${{ runner.temp }}/issue-pipeline-plugin/plugins/issue-pipeline/
+            --plugin-dir=${{ runner.temp }}/superpowers
+            --plugin-dir=${{ runner.temp }}/mattpocock-skills
             --effort high
             --max-budget-usd 25
-            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent,Task,TodoWrite"
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent,Task"
             --disallowedTools "Bash(gh pr merge:*),Bash(gh pr review:*),Bash(git push --force:*),Bash(git push -f:*),ScheduleWakeup,CronCreate,Monitor,Workflow,RemoteTrigger"
-      # A session can end as a success having done nothing (refused its tools, no login, skill not loaded)
-      # or having taken the lock and stopped. Setup creates the run folder before anything else, and
-      # every proper ending releases the lock, so the CLI looks for both and parks the issue otherwise.
+      # The session's own log, which the action hides from the job log because a public repository's
+      # logs are public. Kept only where collaborators alone can read it, for a week, so that a run
+      # that stopped early can be read afterwards: the check below gives only tool names.
+      - name: Keep the session log
+        if: ${{ always() && github.event.repository.private }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: session-log-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/claude-execution-output.json
+          retention-days: 7
+          if-no-files-found: ignore
+      # A session can end as a success having done nothing (refused its tools, no login, skill not loaded),
+      # having stopped before the lock without recording why, or having taken the lock and stopped.
+      # Setup creates the run folder before anything else, a stop before the lock that a stage means
+      # records its reason, and every proper ending releases the lock, so the CLI looks for all three
+      # and parks the issue otherwise.
       - name: Check that the run started and ended properly
         # Also after a timeout or a cancel: a run that reaches the time limit is the one most likely to hold the lock.
         if: ${{ always() }}
