@@ -1,4 +1,4 @@
-# issue-pipeline: GitHub lane (spec §6.2). Installed by /issue-pipeline:setup; pinned to issue-pipeline--v0.3.15.
+# issue-pipeline: GitHub lane (spec §6.2). Installed by /issue-pipeline:setup; pinned to issue-pipeline--v0.3.16.
 name: pipeline-ship
 on:
   issues:
@@ -43,7 +43,7 @@ jobs:
     steps:
       # Cloned outside the workspace: inside it, the repo's own test runner would collect the plugin's tests.
       - name: Fetch the pinned plugin
-        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.15 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
+        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.16 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -77,7 +77,7 @@ jobs:
       - run: git remote set-head origin --auto
       # Cloned outside the workspace: inside it, the repo's own test runner would collect the plugin's tests.
       - name: Fetch the pinned plugin
-        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.15 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
+        run: git -c advice.detachedHead=false clone --quiet --depth 1 --branch issue-pipeline--v0.3.16 https://github.com/AndresRubio/andres-skills.git "$RUNNER_TEMP/issue-pipeline-plugin"
       # The stages call skills from these two plugins. Commits, since a tag can be moved; a clone cannot
       # ask for a commit, so each one is fetched by itself. The README says how to take a newer release.
       - name: Fetch the plugins the stages use
