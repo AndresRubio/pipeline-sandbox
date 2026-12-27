@@ -36,8 +36,12 @@ export const STRINGS: Record<Lang, Strings> = {
 
 export const LANG_KEY = 'reading-list.lang';
 
+export function isLang(value: unknown): value is Lang {
+  return value === 'en' || value === 'es';
+}
+
 export function resolveLang(stored: string | null, browser: string | undefined): Lang {
-  if (stored === 'en' || stored === 'es') return stored;
+  if (isLang(stored)) return stored;
   return browser?.toLowerCase().startsWith('es') ? 'es' : 'en';
 }
 

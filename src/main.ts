@@ -1,6 +1,6 @@
 import './style.css';
 import { addItem, removeItem, type Item } from './list';
-import { loadLang, saveLang, STRINGS } from './i18n';
+import { isLang, loadLang, saveLang, STRINGS } from './i18n';
 import { formatHeading, renderList } from './render';
 import { load, save } from './storage';
 
@@ -56,7 +56,7 @@ listEl.addEventListener('click', (event) => {
 
 switchEl.addEventListener('click', (event) => {
   const next = (event.target as HTMLElement).closest('button')?.dataset.lang;
-  if (next !== 'en' && next !== 'es') return;
+  if (!isLang(next)) return;
   lang = next;
   saveLang(localStorage, lang);
   applyLang();
